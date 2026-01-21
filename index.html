@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MJ Pro - Cloud Sync</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #FDF6F0; -webkit-tap-highlight-color: transparent; }
+        .cute-font { font-family: 'ZCOOL KuaiLe', cursive; }
+        .active-tab { border-bottom: 3px solid #10b981; color: #10b981; }
+        .hidden { display: none !important; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; background: #e2e8f0; border: 1px solid #e2e8f0; }
+        .calendar-day { min-height: 50px; padding: 2px; background: white; font-size: 10px; display: flex; flex-direction: column; justify-content: space-between; }
+        input[type="number"]::-webkit-inner-spin-button { display: none; }
+        .card-shadow { box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .sync-loading { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="overscroll-none">
+
+    <div class="max-w-md mx-auto bg-white min-h-screen shadow-xl flex flex-col relative">
+        
+        <div class="px-4 py-3 bg-emerald-50 flex items-center justify-between border-b border-emerald-100">
+            <div class="flex items-center">
+                <span class="text-xl mr-2">🀄</span>
+                <h1 class="text-xl font-black text-emerald-600 cute-font tracking-tight">MJ Pro</h1>
+            </div>
+            <div id="syncIndicator" class="text-[10px] font-bold text-slate-400 flex items-center">
+                <span id="syncText">已儲存至本地</span>
+                <div id="syncIcon" class="ml-1">●</div>
+            </div>
+        </div>
+
+        <div class="flex sticky top-0 bg-white z-40 border-b">
+            <button onclick="switchTab('record')" id="tab-record" class="flex-1 py-3 font-bold active-tab text-[15px]">記錄</button>
+            <button onclick="switchTab('stats')" id="tab-stats" class="flex-1 py-3 font-bold text-slate-400 text-[15px]">分析</button>
+            <button onclick="switchTab('history')" id="tab-history" class="flex-1 py-3 font-bold text-slate-400 text-[15px]">歷史</button>
+            <button onclick="switchTab('settings')" id="tab-settings" class="flex-1 py-3 font-bold text-slate-400 text-[15px]">設定</button>
+        </div>
+
+        <div id="page-record" class="p-4 space-y-3 overflow-y-auto bg-white">
+            <input type="hidden" id="editId">
+            <div id="editNotice" class="hidden bg-amber-100 border border-amber-200 p-2 rounded-lg text-amber-700 text-[11px] font-bold text-center">⚠️ 正在編輯模式</div>
+            
+            <div class="grid grid-cols-2 gap-2">
+                <input type="date" id="matchDate" class="rounded-xl border border-slate-100 p-2.5 text-xs bg-slate-50 outline-none">
+                <select id="matchCategory" onchange="handleCategoryChange()" class="rounded-xl border border-slate-100 p-2.5 text-xs bg-slate-50 outline-none font-bold">
+                    <option value="實體牌">🏠 實體牌</option>
+                    <option value="線上牌">📱 線上牌</option>
+                </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <div class="bg-orange-50 p-2.5 rounded-xl border border-orange-100">
+                    <label class="text-[12px] font-bold text-orange-400 block mb-0.5">$/番</label>
+                    <div class="flex items-center"><span class="text-orange-600 font-bold mr-1">$</span><input type="number" id="pointValue" value="1" class="w-full bg-transparent font-black text-orange-600 outline-none text-lg"></div>
+                </div>
+                <div class="bg-blue-50 p-2.5 rounded-xl border border-blue-100">
+                    <div class="flex items-center justify-between mb-0.5">
+                        <label class="text-[15px] font-bold text-blue-400">百搭</label>
+                        <input type="checkbox" id="useWild" onchange="toggleWild()" class="w-3 h-3 accent-blue-500">
+                    </div>
+                    <select id="wildCount" class="w-full bg-transparent font-black text-blue-600 outline-none text-xs hidden">
+                        <option value="4">4張</option><option value="8">8張</option><option value="12">12張</option><option value="16">16張</option>
+                    </select>
+                    <div id="wildPlaceholder" class="text-[10px] text-blue-300 font-bold">不使用</div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between px-1">
+                <span class="text-[12px] font-black text-slate-400">玩家與分數 (需 ≥4人 且結算為0)</span>
+                <button onclick="addPlayerRow()" class="text-[15px] bg-emerald-500 text-white px-3 py-1 rounded-full font-bold">+ 加人</button>
+            </div>
+            <div id="playerList" class="space-y-2"></div>
+            
+            <div class="p-3 rounded-2xl bg-slate-900 text-white text-center">
+                <div id="balanceDisplay" class="font-black text-3xl">$ 0</div>
+            </div>
+            
+            <div class="flex flex-col gap-2 pt-1">
+                <button id="saveBtn" onclick="submitToCloud()" disabled class="w-full bg-slate-200 text-slate-400 py-3.5 rounded-xl font-bold text-lg shadow-sm">條件未滿足</button>
+                <button id="cancelEditBtn" onclick="cancelEdit()" class="hidden w-full bg-rose-500 text-white py-3 rounded-xl font-bold text-sm">取消編輯並返回</button>
+            </div>
+        </div>
+
+        <div id="page-stats" class="p-3 space-y-3 hidden overflow-y-auto flex-1">
+            <div class="bg-white p-3 rounded-2xl border border-emerald-100 space-y-3 card-shadow">
+                <div class="flex gap-2">
+                    <div class="flex-1">
+                        <label class="text-[9px] font-bold text-emerald-500 block ml-1">查看成員 (頻率排序)</label>
+                        <select id="statPlayer" onchange="renderStats()" class="w-full rounded-lg border-emerald-50 border p-2 text-xs bg-emerald-50 font-black text-emerald-700 outline-none"></select>
+                    </div>
+                    <div class="w-1/4">
+                        <label class="text-[9px] font-bold text-emerald-500 block ml-1">年份</label>
+                        <select id="statYear" onchange="syncFromDropdown()" class="w-full rounded-lg border p-2 text-xs bg-slate-50 font-bold"></select>
+                    </div>
+                    <div class="w-1/4">
+                        <label class="text-[9px] font-bold text-emerald-500 block ml-1">月份</label>
+                        <select id="statMonth" onchange="syncFromDropdown()" class="w-full rounded-lg border p-2 text-xs bg-slate-50 font-bold"></select>
+                    </div>
+                </div>
+            </div>
+            <div id="statHighlights" class="grid grid-cols-2 gap-2"></div>
+            <div class="space-y-2 pt-1">
+                <div class="flex items-center justify-between px-1">
+                    <button onclick="changeMonth(-1)" class="w-7 h-7 flex bg-white rounded shadow-sm items-center justify-center text-emerald-500 font-bold">❮</button>
+                    <div id="calendarLabel" class="text-xs font-black text-emerald-600"></div>
+                    <button onclick="changeMonth(1)" class="w-7 h-7 flex bg-white rounded shadow-sm items-center justify-center text-emerald-500 font-bold">❯</button>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-emerald-50 overflow-hidden">
+                    <div id="calendarGrid" class="calendar-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="page-history" class="p-3 space-y-3 hidden overflow-y-auto flex-1">
+            <div class="grid grid-cols-2 gap-2">
+                <select id="histYear" onchange="renderHistoryList()" class="rounded-lg border p-2 text-xs bg-white font-bold"></select>
+                <select id="histMonth" onchange="renderHistoryList()" class="rounded-lg border p-2 text-xs bg-white font-bold"></select>
+            </div>
+            <div id="historyList" class="space-y-3 pb-10"></div>
+        </div>
+
+        <div id="page-settings" class="p-4 space-y-4 hidden overflow-y-auto flex-1">
+            <div class="bg-white p-5 rounded-2xl border border-emerald-100 space-y-5 card-shadow">
+                <div>
+                    <h3 class="text-xs font-black text-emerald-600 mb-2">☁️ Google Sheets 雲端同步</h3>
+                    <input type="text" id="gasUrl" placeholder="貼上您的 Apps Script URL" class="w-full p-2.5 rounded-xl border border-emerald-100 text-[10px] outline-none mb-2">
+                    <button onclick="saveGasUrl()" class="w-full bg-emerald-500 text-white py-2 rounded-lg text-xs font-bold">儲存並嘗試同步</button>
+                    <p class="text-[9px] text-slate-400 mt-2">設定後，資料將永久儲存在您的 Google 試算表。</p>
+                </div>
+                <hr>
+                <div>
+                    <h3 class="text-xs font-black text-emerald-600 mb-2">👤 預設身份 (頻率排序)</h3>
+                    <select id="setSelfName" onchange="updateIdentity()" class="w-full p-2.5 rounded-xl border border-emerald-100 bg-emerald-50 text-xs font-bold text-emerald-700"></select>
+                </div>
+                <hr>
+                <div>
+                    <h3 class="text-xs font-black text-slate-600 mb-3">✏️ 玩家更名</h3>
+                    <div id="renameList" class="space-y-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <datalist id="playerNamesList"></datalist>
+
+    <script>
+        // 初始化數據
+        let rawData = JSON.parse(localStorage.getItem('mj_cloud_data_v7')) || [];
+        let myName = localStorage.getItem('mj_self_name') || "姚梓謙噴射機";
+        let gasUrl = localStorage.getItem('mj_gas_url') || "";
+        let currentCalDate = new Date();
+
+        // --- 核心同步功能 ---
+        async function syncWithCloud() {
+            if (!gasUrl) return;
+            updateSyncStatus('syncing');
+            try {
+                // 1. 先抓取雲端最新數據
+                const response = await fetch(gasUrl);
+                const cloudData = await response.json();
+                
+                // 2. 合併邏輯：這裡採用雲端覆蓋本地，或您可以自定義合併
+                if (Array.isArray(cloudData) && cloudData.length > 0) {
+                    rawData = cloudData;
+                    saveToLocalOnly();
+                }
+                updateSyncStatus('success');
+            } catch (e) {
+                console.error(e);
+                updateSyncStatus('error');
+            }
+        }
+
+        async function pushToCloud() {
+            if (!gasUrl) return;
+            updateSyncStatus('syncing');
+            try {
+                await fetch(gasUrl, {
+                    method: 'POST',
+                    mode: 'no-cors', // Apps Script 限制
+                    body: JSON.stringify(rawData)
+                });
+                // 因為 no-cors 無法抓回傳值，我們假設成功
+                updateSyncStatus('success');
+            } catch (e) {
+                updateSyncStatus('error');
+            }
+        }
+
+        function updateSyncStatus(status) {
+            const text = document.getElementById('syncText');
+            const icon = document.getElementById('syncIcon');
+            if (status === 'syncing') {
+                text.innerText = "同步中...";
+                icon.className = "ml-1 text-blue-400 sync-loading"; icon.innerText = "↻";
+            } else if (status === 'success') {
+                text.innerText = "雲端已同步";
+                icon.className = "ml-1 text-emerald-500"; icon.innerText = "●";
+            } else if (status === 'error') {
+                text.innerText = "同步失敗 (請檢查網址)";
+                icon.className = "ml-1 text-rose-500"; icon.innerText = "!";
+            }
+        }
+
+        function saveGasUrl() {
+            gasUrl = document.getElementById('gasUrl').value.trim();
+            localStorage.setItem('mj_gas_url', gasUrl);
+            syncWithCloud().then(() => {
+                location.reload();
+            });
+        }
+
+        // --- 排序玩家邏輯 ---
+        function getSortedPlayers() {
+            const counts = {};
+            rawData.forEach(r => r.players.forEach(p => counts[p.name] = (counts[p.name] || 0) + 1));
+            const sorted = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+            return sorted.length ? sorted : [myName];
+        }
+
+        // --- 記錄功能與驗證 ---
+        function addPlayerRow(name = "", score = 0) {
+            const container = document.getElementById('playerList');
+            const row = document.createElement('div');
+            row.className = "flex items-center space-x-2 player-row bg-slate-50 p-1.5 rounded-lg border border-slate-100";
+            row.innerHTML = `
+                <input type="text" list="playerNamesList" placeholder="姓名" value="${name}" oninput="updateBalance()" class="flex-1 p-2 bg-transparent text-xs name-input font-bold outline-none">
+                <div class="flex items-center w-24 border-l border-slate-200 pl-2">
+                    <span class="text-xs font-bold text-slate-400 mr-1">$</span>
+                    <input type="number" oninput="updateBalance()" value="${score}" class="w-full bg-transparent font-black text-center score-input text-sm outline-none">
+                </div>
+                <button onclick="this.parentElement.remove();updateBalance();" class="text-rose-400 px-1">✕</button>
+            `;
+            container.appendChild(row);
+            updateBalance();
+        }
+
+        function handleCategoryChange(keepPlayers = null) {
+            const container = document.getElementById('playerList');
+            container.innerHTML = "";
+            if (keepPlayers) { keepPlayers.forEach(p => addPlayerRow(p.name, p.score)); } 
+            else { for(let i=0; i<4; i++) addPlayerRow(i === 0 ? myName : "", 0); }
+        }
+
+        function updateBalance() {
+            const rows = document.querySelectorAll('.player-row');
+            let total = 0; let allFilled = true;
+            rows.forEach(row => {
+                const name = row.querySelector('.name-input').value.trim();
+                const scoreStr = row.querySelector('.score-input').value;
+                if (!name || scoreStr === "") allFilled = false;
+                total += (parseFloat(scoreStr) || 0);
+            });
+            const disp = document.getElementById('balanceDisplay');
+            const btn = document.getElementById('saveBtn');
+            disp.innerText = (total >= 0 ? '$ ' : '-$ ') + Math.abs(total).toFixed(2);
+            const isZero = Math.abs(total) < 0.01;
+            const ok = isZero && rows.length >= 4 && allFilled;
+            btn.disabled = !ok;
+            if(rows.length < 4) btn.innerText = "需至少 4 人";
+            else if(!allFilled) btn.innerText = "姓名/金額未填";
+            else if(!isZero) btn.innerText = "金額不對 (非0)";
+            else btn.innerText = document.getElementById('editId').value ? "確認修改 📝" : "確認儲存 ✨";
+            btn.className = `w-full ${ok?'bg-emerald-500':'bg-slate-200'} text-white py-4 rounded-xl font-bold text-lg transition-all`;
+        }
+
+        // --- 存檔與歷史 ---
+        function saveToLocalOnly() {
+            localStorage.setItem('mj_cloud_data_v7', JSON.stringify(rawData));
+        }
+
+        async function submitToCloud() {
+            const id = document.getElementById('editId').value;
+            const record = {
+                id: id ? parseInt(id) : Date.now(),
+                date: document.getElementById('matchDate').value,
+                category: document.getElementById('matchCategory').value,
+                pointValue: document.getElementById('pointValue').value,
+                wild: document.getElementById('useWild').checked ? document.getElementById('wildCount').value + "張" : "無",
+                players: Array.from(document.querySelectorAll('.player-row')).map(r => ({
+                    name: r.querySelector('.name-input').value.trim(),
+                    score: r.querySelector('.score-input').value
+                }))
+            };
+            if(id) { rawData[rawData.findIndex(m => m.id === parseInt(id))] = record; } 
+            else { rawData.push(record); }
+            
+            saveToLocalOnly();
+            await pushToCloud();
+            alert("儲存成功！");
+            location.reload();
+        }
+
+        function editMatch(id) {
+            const match = rawData.find(m => m.id === id);
+            if(!match) return;
+            document.getElementById('editId').value = id;
+            document.getElementById('editNotice').classList.remove('hidden');
+            document.getElementById('cancelEditBtn').classList.remove('hidden');
+            document.getElementById('matchDate').value = match.date;
+            document.getElementById('matchCategory').value = match.category;
+            document.getElementById('pointValue').value = match.pointValue;
+            document.getElementById('useWild').checked = match.wild !== "無";
+            if(match.wild !== "無") {
+                document.getElementById('wildCount').classList.remove('hidden');
+                document.getElementById('wildCount').value = match.wild.replace("張","");
+            }
+            handleCategoryChange(match.players); switchTab('record'); window.scrollTo(0,0);
+        }
+
+        // --- 分析與顯示 (保留原有優化) ---
+        function renderStats() {
+            const target = document.getElementById('statPlayer').value || myName;
+            const year = document.getElementById('statYear').value;
+            const month = document.getElementById('statMonth').value;
+
+            const list = rawData.filter(d => {
+                const dt = new Date(d.date);
+                return (year === 'all' || dt.getFullYear().toString() === year) &&
+                       (month === 'all' || (dt.getMonth() + 1).toString() === month) &&
+                       d.players.some(p => p.name === target);
+            });
+
+            const getS = (type) => {
+                const filtered = type === 'all' ? list : list.filter(d => d.category === type);
+                let net = 0, won = 0;
+                filtered.forEach(d => {
+                    const p = d.players.find(x => x.name === target);
+                    if(p) { let s = parseFloat(p.score); net += s; if(s > 0) won++; }
+                });
+                return { net: net.toFixed(1), won, total: filtered.length, rate: filtered.length ? (won/filtered.length*100).toFixed(1) : 0 };
+            };
+
+            const all = getS('all'), real = getS('實體牌'), online = getS('線上牌');
+            
+            document.getElementById('statHighlights').innerHTML = `
+                <div class="col-span-2 bg-white p-3 rounded-2xl border-l-4 border-emerald-500 card-shadow">
+                    <p class="text-[18px] font-black text-slate-400 mb-1 uppercase">🏆 總戰績</p>
+                    <div class="flex justify-between items-end">
+                        <span class="text-2xl font-black ${all.net>=0?'text-emerald-500':'text-rose-500'}">$${all.net}</span>
+                        <div class="text-right">
+                            <p class="text-[15px] font-bold text-slate-400">勝局 ${all.won}/${all.total}</p>
+                            <p class="text-[20px] font-black text-emerald-600">${all.rate}% 勝率</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-3 rounded-2xl border-t-4 border-blue-400 card-shadow">
+                    <p class="text-[13px] font-black text-slate-400">🏠 實體牌</p>
+                    <p class="text-lg font-black ${real.net>=0?'text-emerald-500':'text-rose-500'}">$${real.net}</p>
+                    <div class="flex justify-between items-center text-[12px] mt-1">
+                        <span class="text-slate-400">${real.won}/${real.total}</span>
+                        <span class="font-black text-emerald-600">${real.rate}%</span>
+                    </div>
+                </div>
+                <div class="bg-white p-3 rounded-2xl border-t-4 border-purple-400 card-shadow">
+                    <p class="text-[13px] font-black text-slate-400">📱 線上牌</p>
+                    <p class="text-lg font-black ${online.net>=0?'text-emerald-500':'text-rose-500'}">$${online.net}</p>
+                    <div class="flex justify-between items-center text-[15px] mt-1">
+                        <span class="text-slate-400">${online.won}/${online.total}</span>
+                        <span class="font-black text-emerald-600">${online.rate}%</span>
+                    </div>
+                </div>`;
+            renderCalendar(target);
+        }
+
+        // --- 其他 UI 功能 ---
+        function toggleWild() {
+            const use = document.getElementById('useWild').checked;
+            document.getElementById('wildCount').classList.toggle('hidden', !use);
+            document.getElementById('wildPlaceholder').classList.toggle('hidden', use);
+        }
+        function switchTab(tab) {
+            ['record', 'stats', 'history', 'settings'].forEach(t => {
+                document.getElementById(`page-${t}`).classList.toggle('hidden', t !== tab);
+                document.getElementById(`tab-${t}`).className = t === tab ? "flex-1 py-3 font-bold active-tab text-emerald-500 text-[11px]" : "flex-1 py-3 font-bold text-slate-400 text-[11px]";
+            });
+            if(tab === 'stats') { populateStatPlayer(); renderStats(); }
+            if(tab === 'history') renderHistoryList();
+            if(tab === 'settings') renderSettings();
+        }
+        function renderCalendar(target) {
+            const grid = document.getElementById('calendarGrid'); grid.innerHTML = "";
+            const y = currentCalDate.getFullYear(), m = currentCalDate.getMonth();
+            document.getElementById('calendarLabel').innerText = `${y}年 ${m+1}月`;
+            const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+            for (let i = 0; i < first; i++) grid.innerHTML += `<div class="calendar-day bg-slate-50/50"></div>`;
+            for (let d = 1; d <= days; d++) {
+                const dStr = `${y}-${(m+1).toString().padStart(2,'0')}-${d.toString().padStart(2,'0')}`;
+                const matches = rawData.filter(x => x.date === dStr);
+                let net = 0, played = false;
+                matches.forEach(ma => { const p = ma.players.find(x => x.name === target); if(p) { net += parseFloat(p.score); played = true; } });
+                const color = net > 0 ? 'text-emerald-500 font-black' : (net < 0 ? 'text-rose-500 font-black' : 'text-slate-200');
+                grid.innerHTML += `<div class="calendar-day ${played ? 'bg-emerald-50/30' : ''}"><span class="text-slate-300 font-bold">${d}</span><div class="${color} text-[17px] text-center">${played ? (net>=0?'+$':'-$')+Math.abs(net).toFixed(0) : ''}</div></div>`;
+            }
+        }
+        function renderHistoryList() {
+            const fy = document.getElementById('histYear').value, fm = document.getElementById('histMonth').value;
+            const filtered = rawData.filter(d => {
+                const dt = new Date(d.date);
+                return (fy==='all' || dt.getFullYear().toString()===fy) && (fm==='all' || (dt.getMonth()+1).toString()===fm);
+            }).sort((a,b) => b.date.localeCompare(a.date));
+            document.getElementById('historyList').innerHTML = filtered.map(d => {
+                const myS = d.players.find(p => p.name === myName)?.score || 0;
+                return `<div class="bg-white p-3 rounded-xl border border-emerald-50 space-y-2 card-shadow"><div class="flex justify-between items-start"><div><span class="text-[12px] font-black text-slate-400 uppercase">${d.date} | ${d.category}</span><p class="text-[12px] text-orange-400 font-bold"> $${d.pointValue}/番 | 百搭: ${d.wild}</p></div><div class="flex flex-col items-end"><span class="text-sm font-black ${parseFloat(myS)>=0?'text-emerald-500':'text-rose-500'}">${parseFloat(myS)>=0?'+$':'-$'}${Math.abs(myS)}</span><button onclick="editMatch(${d.id})" class="mt-1 text-[12px] bg-slate-100 text-slate-500 px-2 py-1 rounded-md font-bold">編輯</button></div></div><div class="flex flex-wrap gap-1">${d.players.map(p => `<span class="text-[12px] ${p.name===myName?'bg-emerald-500 text-white font-bold':'bg-slate-50 text-slate-400'} px-1.5 py-0.5 rounded-sm">${p.name}: $${p.score}</span>`).join('')}</div></div>`}).join('');
+        }
+        function populateStatPlayer() {
+            const sel = document.getElementById('statPlayer');
+            const players = getSortedPlayers();
+            const current = sel.value || myName;
+            sel.innerHTML = players.map(n => `<option value="${n}" ${n===current?'selected':''}>${n}</option>`).join('');
+        }
+        function renderSettings() {
+            const players = getSortedPlayers();
+            document.getElementById('gasUrl').value = gasUrl;
+            document.getElementById('setSelfName').innerHTML = players.map(n => `<option value="${n}" ${n===myName?'selected':''}>${n}</option>`).join('');
+            document.getElementById('renameList').innerHTML = players.map(n => `
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-bold text-slate-400 w-16 truncate">${n}</span>
+                    <input type="text" id="rename-${n}" placeholder="新名稱" class="flex-1 p-2 border rounded-lg text-[10px] outline-none">
+                    <button onclick="applyRename('${n}')" class="bg-emerald-500 text-white px-2 py-2 rounded-lg text-[9px] font-bold">更名</button>
+                </div>
+            `).join('');
+        }
+        function applyRename(oldN) {
+            const newN = document.getElementById(`rename-${oldN}`).value.trim();
+            if(!newN) return;
+            rawData.forEach(r => r.players.forEach(p => { if(p.name === oldN) p.name = newN; }));
+            if(myName === oldN) { myName = newN; localStorage.setItem('mj_self_name', newN); }
+            saveToLocalOnly(); pushToCloud(); renderSettings(); alert("已同步更名！");
+        }
+        function updateIdentity() {
+            myName = document.getElementById('setSelfName').value;
+            localStorage.setItem('mj_self_name', myName);
+            location.reload();
+        }
+        function changeMonth(offset) { currentCalDate.setMonth(currentCalDate.getMonth() + offset); renderStats(); }
+        function syncFromDropdown() {
+            const y = document.getElementById('statYear').value, m = document.getElementById('statMonth').value;
+            if(y !== 'all' && m !== 'all') currentCalDate = new Date(parseInt(y), parseInt(m)-1, 1);
+            renderStats();
+        }
+
+        // 初始化啟動
+        (async function init() {
+            const yS = [document.getElementById('statYear'), document.getElementById('histYear')];
+            const mS = [document.getElementById('statMonth'), document.getElementById('histMonth')];
+            yS.forEach(s => { s.innerHTML = '<option value="all">年份</option>'; [2024,2025,2026].forEach(y => s.innerHTML += `<option value="${y}">${y}</option>`); });
+            mS.forEach(s => { s.innerHTML = '<option value="all">月份</option>'; for(let m=1; m<=12; m++) s.innerHTML += `<option value="${m}">${m}月</option>`; });
+            
+            document.getElementById('matchDate').valueAsDate = new Date();
+            handleCategoryChange();
+            
+            // 優先同步雲端
+            if (gasUrl) await syncWithCloud();
+            
+            populateStatPlayer();
+            renderStats();
+            renderSettings();
+            
+            const list = document.getElementById('playerNamesList');
+            getSortedPlayers().forEach(n => list.innerHTML += `<option value="${n}">`);
+        })();
+    </script>
+</body>
+</html>
